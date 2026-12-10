@@ -34,12 +34,39 @@ class AuthController extends Controller
     }
 
     /**
+     * Resolve an explicit CA bundle path on Windows if PHP ini omits curl.cainfo/openssl.cafile.
+     */
+    private function resolveCaBundleOption(): array
+    {
+        $configured = ini_get('curl.cainfo') ?: ini_get('openssl.cafile');
+        if ($configured && is_file($configured)) {
+            return [];
+        }
+
+        $candidates = [
+            'C:\\Program Files\\Git\\usr\\ssl\\certs\\ca-bundle.crt',
+            'C:\\Program Files\\Git\\mingw64\\ssl\\certs\\ca-bundle.crt',
+            'C:\\tools\\php85\\extras\\ssl\\cacert.pem',
+        ];
+
+        foreach ($candidates as $path) {
+            if (is_file($path)) {
+                return ['verify' => $path];
+            }
+        }
+
+        return [];
+    }
+
+    /**
      * Verify a Supabase OAuth access token or Google ID token and return verified identity claims.
      *
      * @return array{email: string, sub: string, nama: ?string, foto_profil: ?string}|null
      */
     private function verifyOAuthToken(Request $request): ?array
     {
+        $httpOptions = $this->resolveCaBundleOption();
+
         if ($request->filled('access_token')) {
             $supabaseUrl = rtrim((string) config('services.supabase.url'), '/');
             $anonKey = (string) config('services.supabase.anon_key');
@@ -48,6 +75,7 @@ class AuthController extends Controller
             }
 
             $response = Http::timeout(10)
+                ->withOptions($httpOptions)
                 ->withToken($request->access_token)
                 ->withHeaders(['apikey' => $anonKey])
                 ->get($supabaseUrl . '/auth/v1/user');
@@ -74,9 +102,11 @@ class AuthController extends Controller
         }
 
         if ($request->filled('id_token')) {
-            $response = Http::timeout(10)->get('https://oauth2.googleapis.com/tokeninfo', [
-                'id_token' => $request->id_token,
-            ]);
+            $response = Http::timeout(10)
+                ->withOptions($httpOptions)
+                ->get('https://oauth2.googleapis.com/tokeninfo', [
+                    'id_token' => $request->id_token,
+                ]);
 
             if (!$response->successful()) {
                 return null;
