@@ -15,10 +15,11 @@ class UpdateBarangDonasiRequest extends FormRequest
     {
         return [
             'kategori_id' => 'sometimes|exists:kategori_barang,id',
-            'nama_barang' => 'sometimes|string|max:255',
+            'nama_barang' => 'sometimes|string|max:150',
             'deskripsi' => 'nullable|string',
+            'foto' => 'nullable|image|mimes:jpeg,png,jpg|max:5120',
             'foto_url' => 'nullable|string',
-            'kondisi' => 'sometimes|in:Baik,Cukup,Perlu Perbaikan,Rusak Ringan',
+            'kondisi' => 'sometimes|in:Baik,Cukup,Perlu Perbaikan',
             'status' => 'sometimes|in:Menunggu Pencocokkan,Tercocokkan,Penjemputan,Pengiriman,Selesai,Dibatalkan',
         ];
     }

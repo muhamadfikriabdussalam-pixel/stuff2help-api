@@ -28,17 +28,19 @@ return new class extends Migration
             $table->index(['distribusi_id', 'waktu_lokasi']); // tambahan untuk query distribusi
         });
 
-        DB::statement("
-            ALTER TABLE tracking_driver
-            ADD CONSTRAINT chk_latitude
-            CHECK (latitude >= -90 AND latitude <= 90)
-        ");
+        if (DB::getDriverName() === 'pgsql') {
+            DB::statement("
+                ALTER TABLE tracking_driver
+                ADD CONSTRAINT chk_latitude
+                CHECK (latitude >= -90 AND latitude <= 90)
+            ");
 
-        DB::statement("
-            ALTER TABLE tracking_driver
-            ADD CONSTRAINT chk_longitude
-            CHECK (longitude >= -180 AND longitude <= 180)
-        ");
+            DB::statement("
+                ALTER TABLE tracking_driver
+                ADD CONSTRAINT chk_longitude
+                CHECK (longitude >= -180 AND longitude <= 180)
+            ");
+        }
     }
 
     public function down(): void

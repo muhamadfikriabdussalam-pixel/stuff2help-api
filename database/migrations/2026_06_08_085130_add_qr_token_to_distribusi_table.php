@@ -9,21 +9,21 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('distribusi', function (Blueprint $table) {
-
-            $table->string('qr_token', 255)
-                ->nullable()
-                ->unique()
-                ->after('verified_by');
-
+            if (!Schema::hasColumn('distribusi', 'qr_token')) {
+                $table->string('qr_token', 255)
+                    ->nullable()
+                    ->unique()
+                    ->after('verified_by');
+            }
         });
     }
 
     public function down(): void
     {
         Schema::table('distribusi', function (Blueprint $table) {
-
-            $table->dropColumn('qr_token');
-
+            if (Schema::hasColumn('distribusi', 'qr_token')) {
+                $table->dropColumn('qr_token');
+            }
         });
     }
 };

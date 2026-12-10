@@ -13,12 +13,13 @@ class NotificationController extends Controller
      */
     public function index(Request $request)
     {
+        $perPage = min(max((int) $request->input('per_page', 10), 1), 100);
         $notifications = Notifikasi::where(
             'user_id',
             $request->user()->id
         )
         ->latest()
-        ->paginate(10);
+        ->paginate($perPage);
 
         return response()->json([
             'status' => 'success',

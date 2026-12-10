@@ -40,17 +40,19 @@ return new class extends Migration
             $table->index(['status', 'kategori_id']); // composite index
         });
 
-        DB::statement("
-            ALTER TABLE permintaan_barang
-            ADD CONSTRAINT chk_permintaan_jumlah
-            CHECK (jumlah > 0)
-        ");
+        if (DB::getDriverName() === 'pgsql') {
+            DB::statement("
+                ALTER TABLE permintaan_barang
+                ADD CONSTRAINT chk_permintaan_jumlah
+                CHECK (jumlah > 0)
+            ");
 
-        DB::statement("
-            ALTER TABLE permintaan_barang
-            ADD CONSTRAINT chk_permintaan_terpenuhi
-            CHECK (jumlah_terpenuhi <= jumlah)
-        ");
+            DB::statement("
+                ALTER TABLE permintaan_barang
+                ADD CONSTRAINT chk_permintaan_terpenuhi
+                CHECK (jumlah_terpenuhi <= jumlah)
+            ");
+        }
     }
 
     public function down(): void

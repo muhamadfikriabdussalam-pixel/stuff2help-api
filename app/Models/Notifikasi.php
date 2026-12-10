@@ -16,6 +16,11 @@ class Notifikasi extends Model
         'dibaca_pada'
     ];
 
+    protected $casts = [
+        'dibaca' => 'boolean',
+        'dibaca_pada' => 'datetime',
+    ];
+
     public function user()
     {
         return $this->belongsTo(User::class, 'user_id');

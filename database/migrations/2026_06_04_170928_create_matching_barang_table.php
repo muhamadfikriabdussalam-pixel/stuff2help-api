@@ -24,17 +24,19 @@ return new class extends Migration
             $table->index(['permintaan_id', 'status']);
         });
 
-        DB::statement("
-            ALTER TABLE matching_barang
-            ADD CONSTRAINT chk_skor_kecocokan
-            CHECK (skor_kecocokan >= 0 AND skor_kecocokan <= 100)
-        ");
+        if (DB::getDriverName() === 'pgsql') {
+            DB::statement("
+                ALTER TABLE matching_barang
+                ADD CONSTRAINT chk_skor_kecocokan
+                CHECK (skor_kecocokan >= 0 AND skor_kecocokan <= 100)
+            ");
 
-        DB::statement("
-            ALTER TABLE matching_barang
-            ADD CONSTRAINT chk_jumlah_rekomendasi
-            CHECK (jumlah_rekomendasi > 0)
-        ");
+            DB::statement("
+                ALTER TABLE matching_barang
+                ADD CONSTRAINT chk_jumlah_rekomendasi
+                CHECK (jumlah_rekomendasi > 0)
+            ");
+        }
     }
 
     public function down(): void

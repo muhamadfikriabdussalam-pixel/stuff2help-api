@@ -25,19 +25,21 @@ return new class extends Migration
             $table->timestamps();
         });
 
-        // CHECK constraint: stok harus >= 0 (opsional karena unsigned, tapi tetap aman)
-        DB::statement("
-            ALTER TABLE voucher
-            ADD CONSTRAINT chk_voucher_stok
-            CHECK (stok >= 0)
-        ");
+        if (DB::getDriverName() === 'pgsql') {
+            // CHECK constraint: stok harus >= 0
+            DB::statement("
+                ALTER TABLE voucher
+                ADD CONSTRAINT chk_voucher_stok
+                CHECK (stok >= 0)
+            ");
 
-        // CHECK constraint: poin_dibutuhkan harus > 0
-        DB::statement("
-            ALTER TABLE voucher
-            ADD CONSTRAINT chk_voucher_poin
-            CHECK (poin_dibutuhkan > 0)
-        ");
+            // CHECK constraint: poin_dibutuhkan harus > 0
+            DB::statement("
+                ALTER TABLE voucher
+                ADD CONSTRAINT chk_voucher_poin
+                CHECK (poin_dibutuhkan > 0)
+            ");
+        }
     }
 
     /**

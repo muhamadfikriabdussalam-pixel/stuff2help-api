@@ -30,11 +30,13 @@ return new class extends Migration
             $table->index('donatur_id'); // tambahan index untuk query dashboard donor
         });
 
-        DB::statement("
-            ALTER TABLE penukaran_poin
-            ADD CONSTRAINT chk_poin_digunakan
-            CHECK (poin_digunakan > 0)
-        ");
+        if (DB::getDriverName() === 'pgsql') {
+            DB::statement("
+                ALTER TABLE penukaran_poin
+                ADD CONSTRAINT chk_poin_digunakan
+                CHECK (poin_digunakan > 0)
+            ");
+        }
     }
 
     public function down(): void

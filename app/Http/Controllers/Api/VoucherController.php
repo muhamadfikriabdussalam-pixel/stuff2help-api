@@ -17,15 +17,14 @@ class VoucherController extends Controller
     public function index(Request $request)
     {
         $user = $request->user();
+        $perPage = min(max((int) $request->input('per_page', 10), 1), 100);
 
         if ($user && $user->role === 'Admin') {
-            // Admin melihat semua voucher
-            $voucher = Voucher::orderBy('created_at', 'desc')->paginate(10);
+            $voucher = Voucher::orderBy('created_at', 'desc')->paginate($perPage);
         } else {
-            // User lain hanya melihat yang aktif
             $voucher = Voucher::where('status', 'Aktif')
                 ->orderBy('poin_dibutuhkan')
-                ->paginate(10);
+                ->paginate($perPage);
         }
 
         return response()->json([
@@ -37,9 +36,18 @@ class VoucherController extends Controller
     /**
      * Detail voucher
      */
-    public function show($id)
+    public function show(Request $request, $id)
     {
         $voucher = Voucher::findOrFail($id);
+        $user = $request->user();
+
+        if ((!$user || $user->role !== 'Admin') && $voucher->status !== 'Aktif') {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Voucher tidak ditemukan atau tidak aktif'
+            ], 404);
+        }
+
         return response()->json([
             'status' => 'success',
             'data' => $voucher
@@ -142,40 +150,49 @@ class VoucherController extends Controller
             ], 403);
         }
 
-        $voucher = Voucher::findOrFail($request->voucher_id);
-
-        if ($voucher->status !== 'Aktif') {
-            return response()->json([
-                'status' => 'error',
-                'message' => 'Voucher tidak aktif'
-            ], 422);
-        }
-
-        if ($voucher->stok <= 0) {
-            return response()->json([
-                'status' => 'error',
-                'message' => 'Stok voucher habis'
-            ], 422);
-        }
-
-        if ($user->poin < $voucher->poin_dibutuhkan) {
-            return response()->json([
-                'status' => 'error',
-                'message' => 'Poin tidak mencukupi'
-            ], 422);
-        }
-
         DB::beginTransaction();
         try {
+            $lockedVoucher = Voucher::whereKey($request->voucher_id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $lockedUser = \App\Models\User::whereKey($user->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($lockedVoucher->status !== 'Aktif') {
+                DB::rollBack();
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Voucher tidak aktif'
+                ], 422);
+            }
+
+            if ($lockedVoucher->stok <= 0) {
+                DB::rollBack();
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Stok voucher habis'
+                ], 422);
+            }
+
+            if ($lockedUser->poin < $lockedVoucher->poin_dibutuhkan) {
+                DB::rollBack();
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Poin tidak mencukupi'
+                ], 422);
+            }
+
             $penukaran = PenukaranPoin::create([
-                'donatur_id' => $user->id,
-                'voucher_id' => $voucher->id,
-                'poin_digunakan' => $voucher->poin_dibutuhkan,
+                'donatur_id' => $lockedUser->id,
+                'voucher_id' => $lockedVoucher->id,
+                'poin_digunakan' => $lockedVoucher->poin_dibutuhkan,
                 'status' => 'Disetujui'
             ]);
 
-            $user->decrement('poin', $voucher->poin_dibutuhkan);
-            $voucher->decrement('stok');
+            $lockedUser->decrement('poin', $lockedVoucher->poin_dibutuhkan);
+            $lockedVoucher->decrement('stok');
 
             DB::commit();
 

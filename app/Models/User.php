@@ -17,6 +17,7 @@ class User extends Authenticatable
         'nama',
         'username',
         'email',
+        'google_id',
         'password',
         'role',
         'no_hp',
@@ -31,12 +32,15 @@ class User extends Authenticatable
     protected $hidden = [
         'password',
         'remember_token',
+        'google_id',
     ];
 
     protected $casts = [
         'email_verified_at' => 'datetime',
         'password' => 'hashed',
         'is_verified' => 'boolean',
+        'poin' => 'integer',
+        'rating' => 'float',
     ];
 
     // ========== RELATIONS ==========

@@ -53,8 +53,12 @@ class TrackingDriverController extends Controller
             'status' => 'Dalam Penjemputan'
         ]);
 
-        // Notifikasi
-        $distribusi->load(['barang', 'permintaan']);
+        // Notifikasi & status barang
+        $distribusi->load(['barang.donatur', 'permintaan.penerima']);
+
+        if ($distribusi->barang && $distribusi->barang->status !== 'Selesai') {
+            $distribusi->barang->update(['status' => 'Penjemputan']);
+        }
 
         if ($distribusi->barang && $distribusi->barang->donatur) {
             $notificationService->send(
@@ -121,8 +125,12 @@ class TrackingDriverController extends Controller
             'status' => 'Dalam Pengiriman'
         ]);
 
-        // Notifikasi
-        $distribusi->load(['barang', 'permintaan']);
+        // Notifikasi & status barang
+        $distribusi->load(['barang.donatur', 'permintaan.penerima']);
+
+        if ($distribusi->barang && $distribusi->barang->status !== 'Selesai') {
+            $distribusi->barang->update(['status' => 'Pengiriman']);
+        }
 
         if ($distribusi->barang && $distribusi->barang->donatur) {
             $notificationService->send(

@@ -15,13 +15,21 @@ class PenukaranPoinController extends Controller
     {
         $user = $request->user();
 
+        if (!in_array($user->role, ['Admin', 'Donatur'], true)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Forbidden'
+            ], 403);
+        }
+
         $query = PenukaranPoin::with(['voucher', 'donatur'])->latest();
 
         if ($user->role === 'Donatur') {
             $query->where('donatur_id', $user->id);
         }
 
-        $data = $query->paginate(10);
+        $perPage = min(max((int) $request->input('per_page', 10), 1), 100);
+        $data = $query->paginate($perPage);
 
         return response()->json([
             'status' => 'success',
@@ -34,9 +42,17 @@ class PenukaranPoinController extends Controller
      */
     public function show($id, Request $request)
     {
+        $user = $request->user();
+
+        if (!in_array($user->role, ['Admin', 'Donatur'], true)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Forbidden'
+            ], 403);
+        }
+
         $penukaran = PenukaranPoin::with(['voucher', 'donatur'])->findOrFail($id);
 
-        $user = $request->user();
         if ($user->role === 'Donatur' && $penukaran->donatur_id !== $user->id) {
             return response()->json([
                 'status' => 'error',

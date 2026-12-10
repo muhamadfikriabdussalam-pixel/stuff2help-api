@@ -1,30 +1,33 @@
 <?php
 
-use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BarangDonasiController;
-use App\Http\Controllers\Api\PermintaanBarangController;
-use App\Http\Controllers\Api\MatchingBarangController;
-use App\Http\Controllers\Api\DistribusiController;
-use App\Http\Controllers\Api\TrackingDriverController;
 use App\Http\Controllers\Api\BuktiPengirimanController;
+use App\Http\Controllers\Api\DashboardController;
+use App\Http\Controllers\Api\DistribusiController;
+use App\Http\Controllers\Api\KategoriBarangController;
+use App\Http\Controllers\Api\MatchingBarangController;
+use App\Http\Controllers\Api\NotificationController;
+use App\Http\Controllers\Api\PenukaranPoinController;
+use App\Http\Controllers\Api\PermintaanBarangController;
+use App\Http\Controllers\Api\QrVerificationController;
 use App\Http\Controllers\Api\RatingDriverController;
 use App\Http\Controllers\Api\RewardPointController;
-use App\Http\Controllers\Api\VoucherController;
-use App\Http\Controllers\Api\NotificationController;
-use App\Http\Controllers\Api\DashboardController;
-use App\Http\Controllers\Api\QrVerificationController;
+use App\Http\Controllers\Api\TrackingDriverController;
 use App\Http\Controllers\Api\UserController;
-use App\Http\Controllers\Api\PenukaranPoinController;
+use App\Http\Controllers\Api\VoucherController;
+use Illuminate\Support\Facades\Route;
 
 /*
 |--------------------------------------------------------------------------
 | Public Routes (tanpa autentikasi)
 |--------------------------------------------------------------------------
 */
-Route::post('/register', [AuthController::class, 'register']);
-Route::post('/login', [AuthController::class, 'login']);
-Route::post('/auth/google-sync', [AuthController::class, 'syncGoogleUser']); // ✅ Tambahkan
+Route::middleware('throttle:10,1')->group(function () {
+    Route::post('/register', [AuthController::class, 'register']);
+    Route::post('/login', [AuthController::class, 'login']);
+    Route::post('/auth/google-sync', [AuthController::class, 'syncGoogleUser']);
+});
 
 /*
 |--------------------------------------------------------------------------
@@ -33,12 +36,11 @@ Route::post('/auth/google-sync', [AuthController::class, 'syncGoogleUser']); // 
 */
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/profile', [AuthController::class, 'profile']);
-    Route::post('/profile/update', [AuthController::class, 'updateProfile']); // ✅ Tambahkan route update profil
+    Route::post('/profile/update', [AuthController::class, 'updateProfile']);
     Route::post('/logout', [AuthController::class, 'logout']);
 
-    // User listing (filter role)
-    Route::get('/users', [UserController::class, 'index']);
-    Route::get('/users/{user}', [UserController::class, 'show']);
+    // Kategori Barang
+    Route::get('/kategori', [KategoriBarangController::class, 'index']);
 
     // CRUD Barang Donasi
     Route::apiResource('barang-donasi', BarangDonasiController::class);
@@ -46,7 +48,7 @@ Route::middleware('auth:sanctum')->group(function () {
     // CRUD Permintaan Barang
     Route::apiResource('permintaan-barang', PermintaanBarangController::class);
 
-    // Distribusi: semua user login bisa melihat
+    // Distribusi: user login dapat melihat sesuai role di controller
     Route::get('/distribusi', [DistribusiController::class, 'index']);
     Route::get('/distribusi/{distribusi}', [DistribusiController::class, 'show']);
 
@@ -63,7 +65,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/voucher', [VoucherController::class, 'index']);
     Route::get('/voucher/{id}', [VoucherController::class, 'show']);
 
-    // Reward Point
+    // Reward Point (Donatur milik sendiri, Admin semua)
     Route::get('/reward-points', [RewardPointController::class, 'index']);
     Route::get('/reward-points/{id}', [RewardPointController::class, 'show']);
 
@@ -82,7 +84,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/dashboard/driver', [DashboardController::class, 'driver']);
     Route::get('/dashboard/penerima', [DashboardController::class, 'dashboardPenerima']);
 
-    // QR Code Routes (tanpa verifikasi)
+    // QR Code Routes (role/ownership checked in controller)
     Route::prefix('qr')->group(function () {
         Route::get('/{distribusi}', [QrVerificationController::class, 'show']);
     });
@@ -90,6 +92,11 @@ Route::middleware('auth:sanctum')->group(function () {
 
 // ========== Admin Only ==========
 Route::middleware(['auth:sanctum', 'role:Admin'])->group(function () {
+    // User management & verification
+    Route::get('/users', [UserController::class, 'index']);
+    Route::get('/users/{user}', [UserController::class, 'show']);
+    Route::put('/users/{user}/verify', [UserController::class, 'verify']);
+
     // Distribusi (Create, Update, Delete)
     Route::post('/distribusi', [DistribusiController::class, 'store']);
     Route::put('/distribusi/{distribusi}', [DistribusiController::class, 'update']);
@@ -130,11 +137,4 @@ Route::middleware(['auth:sanctum', 'role:Penerima'])->group(function () {
 // ========== Donatur Only ==========
 Route::middleware(['auth:sanctum', 'role:Donatur'])->group(function () {
     Route::post('/voucher/redeem', [VoucherController::class, 'redeem']);
-});
-
-// ========== Testing Routes (opsional) ==========
-Route::middleware(['auth:sanctum', 'role:Admin,Driver'])->group(function () {
-    Route::get('/dashboard-operasional', function () {
-        return response()->json(['message' => 'Admin & Driver']);
-    });
 });

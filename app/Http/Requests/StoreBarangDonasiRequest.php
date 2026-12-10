@@ -15,7 +15,7 @@ class StoreBarangDonasiRequest extends FormRequest
     {
         return [
             'kategori_id' => 'required|exists:kategori_barang,id',
-            'nama_barang' => 'required|string|max:255',
+            'nama_barang' => 'required|string|max:150',
             'deskripsi' => 'nullable|string',
             'foto' => 'nullable|image|mimes:jpeg,png,jpg|max:5120', // ✅ File gambar
             'foto_url' => 'nullable|url',

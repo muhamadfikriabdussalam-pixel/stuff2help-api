@@ -12,6 +12,21 @@ use Illuminate\Support\Str;
 
 class BarangDonasiController extends Controller
 {
+    private function extractPublicStoragePath(?string $urlOrPath): ?string
+    {
+        if (!$urlOrPath) {
+            return null;
+        }
+
+        $path = parse_url($urlOrPath, PHP_URL_PATH) ?: $urlOrPath;
+        $prefix = '/storage/';
+        if (str_contains($path, $prefix)) {
+            $path = substr($path, strpos($path, $prefix) + strlen($prefix));
+        }
+
+        return ltrim($path, '/');
+    }
+
     /**
      * List Barang (Donatur melihat miliknya sendiri, Admin melihat semua)
      * Mendukung filter bulan & tahun (opsional) via query parameter month & year.
@@ -20,25 +35,30 @@ class BarangDonasiController extends Controller
     {
         $user = $request->user();
 
+        if (!in_array($user->role, ['Admin', 'Donatur'], true)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Forbidden'
+            ], 403);
+        }
+
         // Query dasar dengan relasi
         $query = BarangDonasi::with(['donatur', 'kategori', 'distribusi']);
 
         // Filter berdasarkan bulan & tahun (opsional)
-        if ($request->has('month') && $request->has('year')) {
+        if ($request->filled('month') && $request->filled('year')) {
             $month = (int) $request->input('month');
             $year  = (int) $request->input('year');
             $query->whereMonth('created_at', $month)
                   ->whereYear('created_at', $year);
         }
 
-        // Role-based filtering
-        if ($user->role === 'Admin') {
-            // Admin melihat semua, tidak perlu tambahan where
-        } else {
+        if ($user->role !== 'Admin') {
             $query->where('donatur_id', $user->id);
         }
 
-        $data = $query->latest()->paginate(10);
+        $perPage = min(max((int) $request->input('per_page', 10), 1), 100);
+        $data = $query->latest()->paginate($perPage);
 
         return response()->json([
             'status' => 'success',
@@ -51,6 +71,14 @@ class BarangDonasiController extends Controller
      */
     public function store(StoreBarangDonasiRequest $request)
     {
+        $user = $request->user();
+        if (!in_array($user->role, ['Donatur', 'Admin'], true)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Forbidden: Hanya Donatur atau Admin yang dapat menambah barang donasi'
+            ], 403);
+        }
+
         $validated = $request->validated();
 
         $fotoUrl = null;
@@ -64,7 +92,7 @@ class BarangDonasiController extends Controller
         }
 
         $barang = BarangDonasi::create([
-            'donatur_id' => $request->user()->id,
+            'donatur_id' => $user->id,
             'kategori_id' => $validated['kategori_id'],
             'nama_barang' => $validated['nama_barang'],
             'deskripsi' => $validated['deskripsi'] ?? null,
@@ -86,8 +114,33 @@ class BarangDonasiController extends Controller
     /**
      * Detail Barang Donasi
      */
-    public function show(BarangDonasi $barangDonasi)
+    public function show(Request $request, BarangDonasi $barangDonasi)
     {
+        $user = $request->user();
+
+        if ($user->role === 'Donatur' && $barangDonasi->donatur_id !== $user->id) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Forbidden: Anda tidak memiliki akses ke barang ini'
+            ], 403);
+        }
+
+        if ($user->role === 'Driver') {
+            $assigned = $barangDonasi->distribusi()->where('driver_id', $user->id)->exists();
+            if (!$assigned) {
+                return response()->json(['status' => 'error', 'message' => 'Forbidden'], 403);
+            }
+        }
+
+        if ($user->role === 'Penerima') {
+            $related = $barangDonasi->distribusi()
+                ->whereHas('permintaan', fn ($q) => $q->where('penerima_id', $user->id))
+                ->exists();
+            if (!$related) {
+                return response()->json(['status' => 'error', 'message' => 'Forbidden'], 403);
+            }
+        }
+
         return response()->json([
             'status' => 'success',
             'data' => $barangDonasi->load(['donatur', 'kategori', 'distribusi'])
@@ -108,13 +161,11 @@ class BarangDonasiController extends Controller
             ], 403);
         }
 
-        $fotoUrl = $request->foto_url;
+        $fotoUrl = $request->has('foto_url') ? $request->foto_url : $barangDonasi->foto_url;
         if ($request->hasFile('foto')) {
-            if ($barangDonasi->foto_url) {
-                $oldPath = str_replace('/storage/', '', $barangDonasi->foto_url);
-                if (Storage::disk('public')->exists($oldPath)) {
-                    Storage::disk('public')->delete($oldPath);
-                }
+            $oldPath = $this->extractPublicStoragePath($barangDonasi->foto_url);
+            if ($oldPath && Storage::disk('public')->exists($oldPath)) {
+                Storage::disk('public')->delete($oldPath);
             }
             $file = $request->file('foto');
             $filename = Str::random(40) . '.' . $file->getClientOriginalExtension();
@@ -125,10 +176,12 @@ class BarangDonasiController extends Controller
         $barangDonasi->update([
             'kategori_id' => $request->kategori_id ?? $barangDonasi->kategori_id,
             'nama_barang' => $request->nama_barang ?? $barangDonasi->nama_barang,
-            'deskripsi' => $request->deskripsi ?? $barangDonasi->deskripsi,
+            'deskripsi' => $request->has('deskripsi') ? $request->deskripsi : $barangDonasi->deskripsi,
             'foto_url' => $fotoUrl,
             'kondisi' => $request->kondisi ?? $barangDonasi->kondisi,
-            'status' => $request->status ?? $barangDonasi->status,
+            'status' => ($user->role === 'Admin' && $request->filled('status'))
+                ? $request->status
+                : $barangDonasi->status,
         ]);
 
         $barangDonasi->load(['donatur', 'kategori', 'distribusi']);
@@ -154,11 +207,9 @@ class BarangDonasiController extends Controller
             ], 403);
         }
 
-        if ($barangDonasi->foto_url) {
-            $path = str_replace('/storage/', '', $barangDonasi->foto_url);
-            if (Storage::disk('public')->exists($path)) {
-                Storage::disk('public')->delete($path);
-            }
+        $oldPath = $this->extractPublicStoragePath($barangDonasi->foto_url);
+        if ($oldPath && Storage::disk('public')->exists($oldPath)) {
+            Storage::disk('public')->delete($oldPath);
         }
 
         $barangDonasi->delete();

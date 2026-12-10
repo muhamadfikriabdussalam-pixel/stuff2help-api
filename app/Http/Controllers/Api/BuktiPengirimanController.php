@@ -6,15 +6,20 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreBuktiPengirimanRequest;
 use App\Models\BuktiPengiriman;
 use App\Models\Distribusi;
-use Illuminate\Support\Str;
+use App\Services\NotificationService;
+use App\Services\QrVerificationService;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\DB;
 
 class BuktiPengirimanController extends Controller
 {
-    public function store(StoreBuktiPengirimanRequest $request)
-    {
-        $distribusi = Distribusi::findOrFail($request->distribusi_id);
+    public function store(
+        StoreBuktiPengirimanRequest $request,
+        QrVerificationService $qrService,
+        NotificationService $notificationService
+    ) {
+        $distribusi = Distribusi::with(['barang', 'permintaan.penerima'])
+            ->findOrFail($request->distribusi_id);
 
         if (auth()->id() !== $distribusi->driver_id) {
             return response()->json(['status' => 'error', 'message' => 'Forbidden'], 403);
@@ -36,21 +41,36 @@ class BuktiPengirimanController extends Controller
 
         $path = $request->file('foto_bukti')->store('bukti_pengiriman', 'public');
 
-        $bukti = BuktiPengiriman::create([
-            'distribusi_id' => $distribusi->id,
-            'foto_bukti' => $path,
-            'nama_penerima' => $request->nama_penerima,
-            'catatan' => $request->catatan,
-            'waktu_serah_terima' => $request->waktu_serah_terima,
-            'qr_token' => Str::uuid()
-        ]);
+        $bukti = DB::transaction(function () use ($distribusi, $path, $request, $qrService) {
+            $qrToken = $qrService->generateToken($distribusi);
 
-        $distribusi->update(['status' => 'Menunggu Verifikasi']);
+            $created = BuktiPengiriman::create([
+                'distribusi_id' => $distribusi->id,
+                'foto_bukti' => $path,
+                'nama_penerima' => $request->nama_penerima,
+                'catatan' => $request->catatan,
+                'waktu_serah_terima' => $request->waktu_serah_terima,
+                'qr_token' => $qrToken,
+            ]);
+
+            $distribusi->update(['status' => 'Menunggu Verifikasi']);
+
+            return $created;
+        });
+
+        if ($distribusi->permintaan && $distribusi->permintaan->penerima) {
+            $notificationService->send(
+                $distribusi->permintaan->penerima,
+                'Barang Tiba - Siap Verifikasi QR',
+                'Bukti pengiriman distribusi #' . $distribusi->id . ' telah diunggah. Silakan scan QR dari driver untuk menyelesaikan penerimaan.'
+            );
+        }
 
         return response()->json([
             'status' => 'success',
             'message' => 'Bukti pengiriman berhasil disimpan. Menunggu verifikasi penerima.',
-            'data' => $bukti
+            'data' => $bukti,
+            'qr_token' => $distribusi->fresh()->qr_token,
         ], 201);
     }
 

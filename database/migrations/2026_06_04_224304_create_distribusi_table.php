@@ -43,18 +43,20 @@ return new class extends Migration
             $table->index('permintaan_id');
         });
 
-        DB::statement("
-            ALTER TABLE distribusi
-            ADD CONSTRAINT chk_jumlah_disalurkan
-            CHECK (jumlah_disalurkan > 0)
-        ");
+        if (DB::getDriverName() === 'pgsql') {
+            DB::statement("
+                ALTER TABLE distribusi
+                ADD CONSTRAINT chk_jumlah_disalurkan
+                CHECK (jumlah_disalurkan > 0)
+            ");
 
-        // CHECK constraint tanggal_pengiriman >= tanggal_pickup
-        DB::statement("
-            ALTER TABLE distribusi
-            ADD CONSTRAINT chk_distribusi_tanggal
-            CHECK (tanggal_pengiriman >= tanggal_pickup)
-        ");
+            // CHECK constraint tanggal_pengiriman >= tanggal_pickup
+            DB::statement("
+                ALTER TABLE distribusi
+                ADD CONSTRAINT chk_distribusi_tanggal
+                CHECK (tanggal_pengiriman >= tanggal_pickup)
+            ");
+        }
     }
 
     public function down(): void

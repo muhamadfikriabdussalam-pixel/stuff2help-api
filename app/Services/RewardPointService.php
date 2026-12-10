@@ -69,9 +69,19 @@ class RewardPointService
         */
         $poin = $distribusi->jumlah_disalurkan;
 
-        DB::beginTransaction();
+        if ($poin <= 0) {
+            return null;
+        }
 
-        try {
+        return DB::transaction(function () use ($donaturId, $distribusi, $poin) {
+            $alreadyExists = RiwayatPoin::where('distribusi_id', $distribusi->id)
+                ->lockForUpdate()
+                ->exists();
+
+            if ($alreadyExists) {
+                return null;
+            }
+
             $riwayat = RiwayatPoin::create([
                 'donatur_id' => $donaturId,
                 'distribusi_id' => $distribusi->id,
@@ -81,7 +91,6 @@ class RewardPointService
 
             User::where('id', $donaturId)->increment('poin', $poin);
 
-            // ========== KIRIM NOTIFIKASI KE DONATUR ==========
             $donatur = User::find($donaturId);
             if ($donatur) {
                 $this->notificationService->send(
@@ -91,12 +100,7 @@ class RewardPointService
                 );
             }
 
-            DB::commit();
-
             return $riwayat;
-        } catch (\Exception $e) {
-            DB::rollBack();
-            return null;
-        }
+        });
     }
 }

@@ -7,26 +7,22 @@ use App\Http\Requests\StoreRatingDriverRequest;
 use App\Models\Distribusi;
 use App\Models\RatingDriver;
 use App\Models\User;
+use App\Services\DistribusiCompletionService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use App\Services\RewardPointService; // Tambahkan import
 
 class RatingDriverController extends Controller
 {
     /**
      * Penerima memberi rating driver
      */
-    public function store(StoreRatingDriverRequest $request, RewardPointService $rewardService) // Tambah dependency injection
-    {
+    public function store(
+        StoreRatingDriverRequest $request,
+        DistribusiCompletionService $completionService
+    ) {
         $distribusi = Distribusi::with('permintaan')
             ->findOrFail($request->distribusi_id);
 
-        /*
-        |--------------------------------------------------------------------------
-        | Rule 1
-        | Hanya penerima terkait
-        |--------------------------------------------------------------------------
-        */
         if (
             !$distribusi->permintaan ||
             auth()->id() !== $distribusi->permintaan->penerima_id
@@ -37,43 +33,35 @@ class RatingDriverController extends Controller
             ], 403);
         }
 
-        /*
-        |--------------------------------------------------------------------------
-        | Rule 2
-        | Harus status Terkirim
-        |--------------------------------------------------------------------------
-        */
-        if ($distribusi->status !== 'Terkirim' && $distribusi->status !== 'Selesai') {
+        if (!in_array($distribusi->status, ['Menunggu Verifikasi', 'Selesai'], true)) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Distribusi belum selesai dikirim'
             ], 422);
         }
 
-        /*
-        |--------------------------------------------------------------------------
-        | Rule 3
-        | Tidak boleh rating dua kali
-        |--------------------------------------------------------------------------
-        */
-        $exists = RatingDriver::where(
-            'distribusi_id',
-            $distribusi->id
-        )->where(
-            'pemberi_rating_id',
-            auth()->id()
-        )->exists();
-
-        if ($exists) {
+        if (!$distribusi->driver_id) {
             return response()->json([
                 'status' => 'error',
-                'message' => 'Rating sudah diberikan'
+                'message' => 'Distribusi belum memiliki driver'
             ], 422);
         }
 
         DB::beginTransaction();
 
         try {
+            $exists = RatingDriver::where('distribusi_id', $distribusi->id)
+                ->where('pemberi_rating_id', auth()->id())
+                ->lockForUpdate()
+                ->exists();
+
+            if ($exists) {
+                DB::rollBack();
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Rating sudah diberikan'
+                ], 422);
+            }
 
             $rating = RatingDriver::create([
                 'distribusi_id' => $distribusi->id,
@@ -83,25 +71,8 @@ class RatingDriverController extends Controller
                 'ulasan' => $request->ulasan
             ]);
 
-            /*
-            |--------------------------------------------------------------------------
-            | Rule 4
-            | Distribusi otomatis menjadi Selesai
-            |--------------------------------------------------------------------------
-            */
-            $distribusi->update([
-                'status' => 'Selesai'
-            ]);
+            $completionService->complete($distribusi);
 
-            // Panggil service untuk menambah poin reward ke donatur
-            $rewardService->generateFromDistribusi($distribusi->fresh());
-
-            /*
-            |--------------------------------------------------------------------------
-            | Rule 5
-            | Update rata-rata rating driver
-            |--------------------------------------------------------------------------
-            */
             $averageRating = RatingDriver::where(
                 'driver_id',
                 $distribusi->driver_id
@@ -111,7 +82,7 @@ class RatingDriverController extends Controller
                 'id',
                 $distribusi->driver_id
             )->update([
-                'rating' => round($averageRating, 2)
+                'rating' => round((float) $averageRating, 2)
             ]);
 
             DB::commit();
@@ -121,9 +92,7 @@ class RatingDriverController extends Controller
                 'message' => 'Rating berhasil diberikan',
                 'data' => $rating
             ], 201);
-
         } catch (\Exception $e) {
-
             DB::rollBack();
 
             return response()->json([

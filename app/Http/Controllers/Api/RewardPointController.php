@@ -18,6 +18,13 @@ class RewardPointController extends Controller
     {
         $user = $request->user();
 
+        if (!in_array($user->role, ['Admin', 'Donatur'], true)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Forbidden'
+            ], 403);
+        }
+
         $query = RiwayatPoin::with([
             'donatur',
             'distribusi'
@@ -27,7 +34,8 @@ class RewardPointController extends Controller
             $query->where('donatur_id', $user->id);
         }
 
-        $riwayatPoin = $query->paginate(10);
+        $perPage = min(max((int) $request->input('per_page', 10), 1), 100);
+        $riwayatPoin = $query->paginate($perPage);
 
         return response()->json([
             'status' => 'success',
@@ -43,12 +51,19 @@ class RewardPointController extends Controller
      */
     public function show($id, Request $request)
     {
+        $user = $request->user();
+
+        if (!in_array($user->role, ['Admin', 'Donatur'], true)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Forbidden'
+            ], 403);
+        }
+
         $riwayatPoin = RiwayatPoin::with([
             'donatur',
             'distribusi'
         ])->findOrFail($id);
-
-        $user = $request->user();
 
         if (
             $user->role === 'Donatur' &&

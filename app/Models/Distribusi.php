@@ -23,6 +23,11 @@ class Distribusi extends Model
         'qr_verified_at'
     ];
 
+    protected $casts = [
+        'jumlah_disalurkan' => 'integer',
+        'qr_verified_at' => 'datetime',
+    ];
+
     public function barang()
     {
         return $this->belongsTo(BarangDonasi::class);

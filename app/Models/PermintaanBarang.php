@@ -19,6 +19,11 @@ class PermintaanBarang extends Model
         'status'
     ];
 
+    protected $casts = [
+        'jumlah' => 'integer',
+        'jumlah_terpenuhi' => 'integer',
+    ];
+
     public function penerima()
     {
         return $this->belongsTo(User::class, 'penerima_id');
@@ -32,5 +37,10 @@ class PermintaanBarang extends Model
     public function matching()
     {
         return $this->hasMany(MatchingBarang::class, 'permintaan_id');
+    }
+
+    public function distribusi()
+    {
+        return $this->hasMany(Distribusi::class, 'permintaan_id');
     }
 }

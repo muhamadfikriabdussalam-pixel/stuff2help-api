@@ -24,11 +24,21 @@ class UserFactory extends Factory
      */
     public function definition(): array
     {
+        $username = fake()->unique()->userName();
+
         return [
-            'name' => fake()->name(),
+            'nama' => fake()->name(),
+            'username' => substr($username, 0, 50),
             'email' => fake()->unique()->safeEmail(),
             'email_verified_at' => now(),
             'password' => static::$password ??= Hash::make('password'),
+            'role' => 'Donatur',
+            'no_hp' => fake()->numerify('08##########'),
+            'alamat' => fake()->address(),
+            'kota' => fake()->city(),
+            'is_verified' => true,
+            'poin' => 0,
+            'rating' => 0.00,
             'remember_token' => Str::random(10),
         ];
     }

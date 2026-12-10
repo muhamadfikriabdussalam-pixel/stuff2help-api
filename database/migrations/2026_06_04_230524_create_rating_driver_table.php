@@ -28,11 +28,13 @@ return new class extends Migration
             $table->index('driver_id'); // tambahan index untuk dashboard driver
         });
 
-        DB::statement("
-            ALTER TABLE rating_driver
-            ADD CONSTRAINT chk_rating_driver
-            CHECK (rating >= 1 AND rating <= 5)
-        ");
+        if (DB::getDriverName() === 'pgsql') {
+            DB::statement("
+                ALTER TABLE rating_driver
+                ADD CONSTRAINT chk_rating_driver
+                CHECK (rating >= 1 AND rating <= 5)
+            ");
+        }
     }
 
     public function down(): void

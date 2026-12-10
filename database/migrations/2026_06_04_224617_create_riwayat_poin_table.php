@@ -25,12 +25,14 @@ return new class extends Migration
             $table->unique('distribusi_id'); // tambahan: satu distribusi hanya satu riwayat poin
         });
 
-        // CHECK constraint jumlah_poin > 0
-        DB::statement("
-            ALTER TABLE riwayat_poin
-            ADD CONSTRAINT chk_jumlah_poin
-            CHECK (jumlah_poin > 0)
-        ");
+        if (DB::getDriverName() === 'pgsql') {
+            // CHECK constraint jumlah_poin > 0
+            DB::statement("
+                ALTER TABLE riwayat_poin
+                ADD CONSTRAINT chk_jumlah_poin
+                CHECK (jumlah_poin > 0)
+            ");
+        }
     }
 
     public function down(): void

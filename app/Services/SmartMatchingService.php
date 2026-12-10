@@ -68,15 +68,25 @@ class SmartMatchingService
 
                     /*
                     |--------------------------------------------------------------------------
-                    | Hitung skor kecocokan
+                    | Hitung sisa kebutuhan terlebih dahulu
+                    |--------------------------------------------------------------------------
+                    */
+                    $sisaKebutuhan =
+                        $permintaan->jumlah
+                        -
+                        $permintaan->jumlah_terpenuhi;
+
+                    if ($sisaKebutuhan <= 0) {
+                        continue;
+                    }
+
+                    /*
+                    |--------------------------------------------------------------------------
+                    | Hitung skor kecocokan berbasis sisa kebutuhan
                     |--------------------------------------------------------------------------
                     */
                     $score = min(
-                        (
-                            $barang->jumlah_tersedia
-                            /
-                            $permintaan->jumlah
-                        ) * 100,
+                        ($barang->jumlah_tersedia / $sisaKebutuhan) * 100,
                         100
                     );
 
@@ -86,20 +96,6 @@ class SmartMatchingService
                     |--------------------------------------------------------------------------
                     */
                     if ($score < 50) {
-                        continue;
-                    }
-
-                    /*
-                    |--------------------------------------------------------------------------
-                    | Hitung jumlah rekomendasi
-                    |--------------------------------------------------------------------------
-                    */
-                    $sisaKebutuhan =
-                        $permintaan->jumlah
-                        -
-                        $permintaan->jumlah_terpenuhi;
-
-                    if ($sisaKebutuhan <= 0) {
                         continue;
                     }
 

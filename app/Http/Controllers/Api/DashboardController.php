@@ -95,7 +95,7 @@ class DashboardController extends Controller
                         'Driver Ditugaskan',
                         'Dalam Penjemputan',
                         'Dalam Pengiriman',
-                        'Terkirim'
+                        'Menunggu Verifikasi'
                     ])
                     ->count(),
                 'distribusi_selesai' => Distribusi::where('driver_id', $userId)
@@ -130,9 +130,20 @@ class DashboardController extends Controller
             $query->where('penerima_id', $user->id);
         })->count();
 
-        $totalBarangDiterima = Distribusi::whereHas('permintaan', function ($query) use ($user) {
-            $query->where('penerima_id', $user->id);
-        })->sum('jumlah_disalurkan');
+        $totalBarangDiterima = (int) Distribusi::where('status', 'Selesai')
+            ->whereHas('permintaan', function ($query) use ($user) {
+                $query->where('penerima_id', $user->id);
+            })
+            ->sum('jumlah_disalurkan');
+
+        $distribusiSelesai = Distribusi::with(['barang', 'driver'])
+            ->where('status', 'Selesai')
+            ->whereHas('permintaan', function ($query) use ($user) {
+                $query->where('penerima_id', $user->id);
+            })
+            ->latest()
+            ->limit(5)
+            ->get();
 
         return response()->json([
             'status' => 'success',
@@ -140,7 +151,8 @@ class DashboardController extends Controller
                 'total_permintaan' => $totalPermintaan,
                 'permintaan_terpenuhi' => $permintaanTerpenuhi,
                 'riwayat_distribusi' => $riwayatDistribusi,
-                'total_barang_diterima' => $totalBarangDiterima
+                'total_barang_diterima' => $totalBarangDiterima,
+                'distribusi_selesai' => $distribusiSelesai,
             ]
         ]);
     }

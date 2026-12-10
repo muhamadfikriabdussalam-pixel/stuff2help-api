@@ -8,8 +8,10 @@ use App\Http\Requests\UpdateDistribusiRequest;
 use App\Models\Distribusi;
 use App\Models\MatchingBarang;
 use App\Models\User;
+use App\Services\DistribusiCompletionService;
 use App\Services\NotificationService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class DistribusiController extends Controller
 {
@@ -21,7 +23,9 @@ class DistribusiController extends Controller
             'barang',
             'permintaan',
             'driver',
-            'admin'
+            'admin',
+            'buktiPengiriman',
+            'rating',
         ]);
 
         if ($user->role === 'Driver') {
@@ -36,37 +40,20 @@ class DistribusiController extends Controller
             });
         }
 
+        if ($request->filled('status') && $request->status !== 'Semua') {
+            $query->where('status', $request->status);
+        }
+
+        $perPage = min(max((int) $request->input('per_page', 10), 1), 100);
+
         return response()->json([
             'status' => 'success',
-            'data' => $query->latest()->paginate(10)
+            'data' => $query->latest()->paginate($perPage)
         ]);
     }
 
     public function store(StoreDistribusiRequest $request, NotificationService $notificationService)
     {
-        $matching = MatchingBarang::with([
-            'barang',
-            'permintaan'
-        ])->findOrFail($request->matching_id);
-
-        if ($matching->status !== 'Disetujui') {
-            return response()->json([
-                'status' => 'error',
-                'message' => 'Matching belum disetujui'
-            ], 422);
-        }
-
-        $exists = Distribusi::where('barang_id', $matching->barang_id)
-            ->where('permintaan_id', $matching->permintaan_id)
-            ->exists();
-
-        if ($exists) {
-            return response()->json([
-                'status' => 'error',
-                'message' => 'Distribusi sudah dibuat'
-            ], 422);
-        }
-
         if ($request->filled('driver_id')) {
             $driver = User::where('id', $request->driver_id)
                 ->where('role', 'Driver')
@@ -80,19 +67,73 @@ class DistribusiController extends Controller
             }
         }
 
-        $distribusi = Distribusi::create([
-            'barang_id' => $matching->barang_id,
-            'permintaan_id' => $matching->permintaan_id,
-            'driver_id' => $request->driver_id,
-            'admin_id' => auth()->id(),
-            'tanggal_pickup' => $request->tanggal_pickup,
-            'tanggal_pengiriman' => $request->tanggal_pengiriman,
-            'jumlah_disalurkan' => $request->jumlah_disalurkan,
-            'status' => $request->driver_id
-                ? 'Driver Ditugaskan'
-                : 'Menunggu Driver',
-            'catatan' => $request->catatan
-        ]);
+        DB::beginTransaction();
+        try {
+            $matching = MatchingBarang::with(['barang', 'permintaan'])
+                ->whereKey($request->matching_id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($matching->status !== 'Disetujui') {
+                DB::rollBack();
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Matching belum disetujui'
+                ], 422);
+            }
+
+            $exists = Distribusi::where('barang_id', $matching->barang_id)
+                ->where('permintaan_id', $matching->permintaan_id)
+                ->where('status', '!=', 'Dibatalkan')
+                ->lockForUpdate()
+                ->exists();
+
+            if ($exists) {
+                DB::rollBack();
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Distribusi sudah dibuat'
+                ], 422);
+            }
+
+            if ($request->jumlah_disalurkan > $matching->jumlah_rekomendasi) {
+                DB::rollBack();
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Jumlah disalurkan melebihi jumlah rekomendasi matching (' . $matching->jumlah_rekomendasi . ')'
+                ], 422);
+            }
+
+            if ($matching->barang && $request->jumlah_disalurkan > $matching->barang->jumlah_tersedia) {
+                DB::rollBack();
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Jumlah disalurkan melebihi stok barang tersedia (' . $matching->barang->jumlah_tersedia . ')'
+                ], 422);
+            }
+
+            $distribusi = Distribusi::create([
+                'barang_id' => $matching->barang_id,
+                'permintaan_id' => $matching->permintaan_id,
+                'driver_id' => $request->driver_id,
+                'admin_id' => auth()->id(),
+                'tanggal_pickup' => $request->tanggal_pickup,
+                'tanggal_pengiriman' => $request->tanggal_pengiriman,
+                'jumlah_disalurkan' => $request->jumlah_disalurkan,
+                'status' => $request->driver_id
+                    ? 'Driver Ditugaskan'
+                    : 'Menunggu Driver',
+                'catatan' => $request->catatan
+            ]);
+
+            DB::commit();
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Gagal membuat distribusi'
+            ], 500);
+        }
 
         // Notifikasi...
         $matching->loadMissing(['barang.donatur', 'permintaan.penerima']);
@@ -127,13 +168,13 @@ class DistribusiController extends Controller
         return response()->json([
             'status' => 'success',
             'message' => 'Distribusi berhasil dibuat',
-            'data' => $distribusi
+            'data' => $distribusi->load(['barang', 'permintaan', 'driver', 'admin'])
         ], 201);
     }
 
     public function show(Distribusi $distribusi, Request $request)
     {
-        $distribusi->load(['barang', 'permintaan', 'driver', 'admin']);
+        $distribusi->load(['barang', 'permintaan', 'driver', 'admin', 'buktiPengiriman', 'rating']);
 
         $user = $request->user();
 
@@ -170,8 +211,11 @@ class DistribusiController extends Controller
         ]);
     }
 
-    public function update(UpdateDistribusiRequest $request, Distribusi $distribusi)
-    {
+    public function update(
+        UpdateDistribusiRequest $request,
+        Distribusi $distribusi,
+        DistribusiCompletionService $completionService
+    ) {
         if (auth()->user()->role !== 'Admin') {
             return response()->json([
                 'status' => 'error',
@@ -179,7 +223,6 @@ class DistribusiController extends Controller
             ], 403);
         }
 
-        // ✅ Proteksi closed status
         $closedStatuses = ['Menunggu Verifikasi', 'Selesai', 'Dibatalkan'];
         if (in_array($distribusi->status, $closedStatuses)) {
             return response()->json([
@@ -190,42 +233,67 @@ class DistribusiController extends Controller
 
         $data = $request->validated();
 
-        $statusesRequiringDriver = [
-            'Driver Ditugaskan',
-            'Dalam Penjemputan',
-            'Dalam Pengiriman',
-            'Terkirim',
-            'Selesai'
-        ];
+        $effectivePickup = $data['tanggal_pickup'] ?? $distribusi->tanggal_pickup;
+        $effectiveDelivery = $data['tanggal_pengiriman'] ?? $distribusi->tanggal_pengiriman;
+        if (strtotime((string) $effectiveDelivery) < strtotime((string) $effectivePickup)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Tanggal pengiriman tidak boleh lebih awal dari tanggal pickup'
+            ], 422);
+        }
 
-        if (isset($data['status']) && in_array($data['status'], $statusesRequiringDriver)) {
-            $driverId = $data['driver_id'] ?? $distribusi->driver_id;
-            if (!$driverId) {
-                return response()->json([
-                    'status' => 'error',
-                    'message' => 'Status ' . $data['status'] . ' membutuhkan driver_id yang valid'
-                ], 422);
-            }
-            $driver = User::where('id', $driverId)->where('role', 'Driver')->first();
+        if (isset($data['driver_id']) && $data['driver_id'] !== null) {
+            $driver = User::where('id', $data['driver_id'])->where('role', 'Driver')->first();
             if (!$driver) {
                 return response()->json([
                     'status' => 'error',
                     'message' => 'driver_id harus merujuk ke user dengan role Driver'
                 ], 422);
             }
+        }
+
+        $statusesRequiringDriver = [
+            'Driver Ditugaskan',
+            'Dalam Penjemputan',
+            'Dalam Pengiriman',
+            'Menunggu Verifikasi',
+            'Selesai'
+        ];
+
+        if (isset($data['status']) && in_array($data['status'], $statusesRequiringDriver)) {
+            $driverId = array_key_exists('driver_id', $data) ? $data['driver_id'] : $distribusi->driver_id;
+            if (!$driverId) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Status ' . $data['status'] . ' membutuhkan driver_id yang valid'
+                ], 422);
+            }
             $data['driver_id'] = $driverId;
         }
 
-        if (isset($data['driver_id']) && !isset($data['status']) && $distribusi->status === 'Menunggu Driver') {
+        if (isset($data['driver_id']) && $data['driver_id'] !== null && !isset($data['status']) && $distribusi->status === 'Menunggu Driver') {
             $data['status'] = 'Driver Ditugaskan';
         }
 
-        $distribusi->update($data);
+        $shouldComplete = isset($data['status']) && $data['status'] === 'Selesai';
+        if ($shouldComplete) {
+            unset($data['status']);
+        }
+
+        DB::transaction(function () use ($distribusi, $data, $shouldComplete, $completionService) {
+            if (!empty($data)) {
+                $distribusi->update($data);
+            }
+
+            if ($shouldComplete) {
+                $completionService->complete($distribusi);
+            }
+        });
 
         return response()->json([
             'status' => 'success',
             'message' => 'Distribusi berhasil diperbarui',
-            'data' => $distribusi
+            'data' => $distribusi->fresh()->load(['barang', 'permintaan', 'driver', 'admin', 'buktiPengiriman', 'rating'])
         ]);
     }
 

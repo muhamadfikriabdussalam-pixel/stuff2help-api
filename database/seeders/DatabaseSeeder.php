@@ -15,11 +15,24 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        // User::factory(10)->create();
-
-        User::factory()->create([
-            'name' => 'Test User',
-            'email' => 'test@example.com',
+        $this->call([
+            KategoriBarangSeeder::class,
         ]);
+
+        User::firstOrCreate(
+            ['email' => 'admin@stuff2help.local'],
+            [
+                'nama' => 'Admin Stuff2Help',
+                'username' => 'admin_s2h',
+                'password' => 'password123',
+                'role' => 'Admin',
+                'no_hp' => '081234567890',
+                'alamat' => 'Kantor Pusat Stuff2Help',
+                'kota' => 'Jakarta',
+                'is_verified' => true,
+                'poin' => 0,
+                'rating' => 0.00,
+            ]
+        );
     }
 }

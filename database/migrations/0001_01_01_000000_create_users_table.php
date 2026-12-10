@@ -42,12 +42,14 @@ return new class extends Migration
             $table->index('kota');
         });
 
-        // CHECK constraint untuk poin >= 0
-        DB::statement("
-            ALTER TABLE users
-            ADD CONSTRAINT chk_users_poin
-            CHECK (poin >= 0)
-        ");
+        // CHECK constraint untuk poin >= 0 (PostgreSQL)
+        if (DB::getDriverName() === 'pgsql') {
+            DB::statement("
+                ALTER TABLE users
+                ADD CONSTRAINT chk_users_poin
+                CHECK (poin >= 0)
+            ");
+        }
 
         // Tabel password_reset_tokens (standar Laravel)
         Schema::create('password_reset_tokens', function (Blueprint $table) {

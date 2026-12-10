@@ -33,7 +33,15 @@ return new class extends Migration
     public function down(): void
     {
         Schema::table('distribusi', function (Blueprint $table) {
-            $table->dropColumn(['qr_token', 'verified_by', 'qr_verified_at']);
+            if (Schema::hasColumn('distribusi', 'verified_by')) {
+                $table->dropConstrainedForeignId('verified_by');
+            }
+            if (Schema::hasColumn('distribusi', 'qr_token')) {
+                $table->dropColumn('qr_token');
+            }
+            if (Schema::hasColumn('distribusi', 'qr_verified_at')) {
+                $table->dropColumn('qr_verified_at');
+            }
         });
     }
 };

@@ -4,8 +4,10 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Distribusi;
+use App\Services\DistribusiCompletionService;
 use App\Services\QrVerificationService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class QrVerificationController extends Controller
 {
@@ -36,8 +38,11 @@ class QrVerificationController extends Controller
     /**
      * Verify QR (Penerima only)
      */
-    public function verify(Request $request, QrVerificationService $service)
-    {
+    public function verify(
+        Request $request,
+        QrVerificationService $service,
+        DistribusiCompletionService $completionService
+    ) {
         $request->validate([
             'qr_token' => ['required', 'string']
         ]);
@@ -52,18 +57,15 @@ class QrVerificationController extends Controller
         }
 
         try {
-            // Verifikasi QR (update verified_by & qr_verified_at)
-            $service->verify($distribusi, auth()->user());
-
-            // ✅ PERUBAHAN UTAMA: status menjadi Selesai
-            $distribusi->update([
-                'status' => 'Selesai'
-            ]);
+            $completed = DB::transaction(function () use ($distribusi, $service, $completionService) {
+                $verified = $service->verify($distribusi, auth()->user());
+                return $completionService->complete($verified);
+            });
 
             return response()->json([
                 'status' => 'success',
                 'message' => 'QR berhasil diverifikasi. Distribusi selesai.',
-                'data' => $distribusi->fresh()
+                'data' => $completed->load(['barang', 'permintaan', 'driver'])
             ]);
         } catch (\Exception $e) {
             return response()->json([
@@ -76,8 +78,22 @@ class QrVerificationController extends Controller
     /**
      * Detail QR Verification
      */
-    public function show(Distribusi $distribusi)
+    public function show(Request $request, Distribusi $distribusi)
     {
+        $distribusi->loadMissing(['permintaan']);
+        $user = $request->user();
+
+        $allowed = $user->role === 'Admin'
+            || ($user->role === 'Driver' && $distribusi->driver_id === $user->id)
+            || ($user->role === 'Penerima' && $distribusi->permintaan && $distribusi->permintaan->penerima_id === $user->id);
+
+        if (!$allowed) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Forbidden'
+            ], 403);
+        }
+
         return response()->json([
             'status' => 'success',
             'data' => [

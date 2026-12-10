@@ -43,40 +43,42 @@ return new class extends Migration
             $table->index('kategori_id');
         });
 
-        // CHECK 1: jumlah > 0
-        DB::statement("
-            ALTER TABLE barang_donasi
-            ADD CONSTRAINT chk_barang_donasi_jumlah
-            CHECK (jumlah > 0)
-        ");
+        if (DB::getDriverName() === 'pgsql') {
+            // CHECK 1: jumlah > 0
+            DB::statement("
+                ALTER TABLE barang_donasi
+                ADD CONSTRAINT chk_barang_donasi_jumlah
+                CHECK (jumlah > 0)
+            ");
 
-        // CHECK 2: jumlah_tersedia >= 0
-        DB::statement("
-            ALTER TABLE barang_donasi
-            ADD CONSTRAINT chk_barang_donasi_jumlah_tersedia
-            CHECK (jumlah_tersedia >= 0)
-        ");
+            // CHECK 2: jumlah_tersedia >= 0
+            DB::statement("
+                ALTER TABLE barang_donasi
+                ADD CONSTRAINT chk_barang_donasi_jumlah_tersedia
+                CHECK (jumlah_tersedia >= 0)
+            ");
 
-        // CHECK 3: jumlah_tersedia <= jumlah
-        DB::statement("
-            ALTER TABLE barang_donasi
-            ADD CONSTRAINT chk_barang_stok_valid
-            CHECK (jumlah_tersedia <= jumlah)
-        ");
+            // CHECK 3: jumlah_tersedia <= jumlah
+            DB::statement("
+                ALTER TABLE barang_donasi
+                ADD CONSTRAINT chk_barang_stok_valid
+                CHECK (jumlah_tersedia <= jumlah)
+            ");
 
-        // CHECK 4: jumlah_terdistribusi <= jumlah
-        DB::statement("
-            ALTER TABLE barang_donasi
-            ADD CONSTRAINT chk_barang_terdistribusi
-            CHECK (jumlah_terdistribusi <= jumlah)
-        ");
+            // CHECK 4: jumlah_terdistribusi <= jumlah
+            DB::statement("
+                ALTER TABLE barang_donasi
+                ADD CONSTRAINT chk_barang_terdistribusi
+                CHECK (jumlah_terdistribusi <= jumlah)
+            ");
 
-        // CHECK 5: jumlah_tersedia + jumlah_terdistribusi = jumlah
-        DB::statement("
-            ALTER TABLE barang_donasi
-            ADD CONSTRAINT chk_barang_total
-            CHECK (jumlah_tersedia + jumlah_terdistribusi = jumlah)
-        ");
+            // CHECK 5: jumlah_tersedia + jumlah_terdistribusi = jumlah
+            DB::statement("
+                ALTER TABLE barang_donasi
+                ADD CONSTRAINT chk_barang_total
+                CHECK (jumlah_tersedia + jumlah_terdistribusi = jumlah)
+            ");
+        }
     }
 
     public function down(): void

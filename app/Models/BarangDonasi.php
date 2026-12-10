@@ -22,6 +22,12 @@ class BarangDonasi extends Model
         'jumlah_terdistribusi'
     ];
 
+    protected $casts = [
+        'jumlah' => 'integer',
+        'jumlah_tersedia' => 'integer',
+        'jumlah_terdistribusi' => 'integer',
+    ];
+
     public function donatur()
     {
         return $this->belongsTo(User::class, 'donatur_id');
